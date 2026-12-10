@@ -41,13 +41,14 @@ def plot_example(signals, obj, start, end, rows, output):
     plt.close(fig)
 
 
-def main(database, output, all_pairs=False):
+def main(database, output, all_pairs=False, all_anchors=False):
     with (HERE/"pairs.csv").open() as stream:
         frozen = {f'{r["recording"]}#{r["event"]}': r for r in csv.DictReader(stream)}
     selected = frozen if all_pairs else json.loads((HERE/"results.json").read_text())["heldout"]["sometimes"]
     config = json.loads((ROOT/"zones.json").read_text(encoding="utf-8"))
     zone, rules = config["sites"]["rdb5"], config["rules"]
     gap = rules["max_frame_gap_s"]
+    anchors = ("xy_50ms",) if all_pairs and not all_anchors else METHODS
     rows = []
     for rec in sorted({key.split("#")[0] for key in selected}):
         _, frames, classes = read_frames(database, rec)
@@ -74,7 +75,6 @@ def main(database, output, all_pairs=False):
                 winners[method] = max((obj for obj in (event["first"],event["second"]) if peaks[obj, method]),
                                       key=lambda obj:peaks[obj,method]["drop_mps"])
                 assert abs(peaks[winners[method],method]["drop_mps"] - float(frozen[key][method])) < 1e-9
-            anchors = ("xy_50ms",) if all_pairs else METHODS
             for anchor in anchors:
                 obj = winners[anchor]
                 window = peaks[obj, anchor]
@@ -96,7 +96,7 @@ def main(database, output, all_pairs=False):
                                      pair_peak_mps=peaks[winners[method],method]["drop_mps"]))
                 if not all_pairs and key == "rdb5_379#6" and anchor == "xy_50ms":
                     plot_example(signals, obj, a, b, rows[-3:], output.with_suffix(".png"))
-    assert len(rows) == (3 if all_pairs else 9)*len(selected)
+    assert len(rows) == len(anchors)*len(METHODS)*len(selected)
     with output.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=rows[0])
         writer.writeheader()
@@ -109,5 +109,7 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--all-pairs", action="store_true",
                         help="Score the 50 ms reference window for every archived pair in all three cohorts")
+    parser.add_argument("--all-anchors", action="store_true",
+                        help="With --all-pairs, also score windows chosen by the other two methods")
     args = parser.parse_args()
-    main(args.database, args.output, args.all_pairs)
+    main(args.database, args.output, args.all_pairs, args.all_anchors)
