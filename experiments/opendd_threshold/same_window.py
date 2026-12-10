@@ -41,10 +41,10 @@ def plot_example(signals, obj, start, end, rows, output):
     plt.close(fig)
 
 
-def main(database, output):
-    selected = json.loads((HERE/"results.json").read_text())["heldout"]["sometimes"]
+def main(database, output, all_pairs=False):
     with (HERE/"pairs.csv").open() as stream:
         frozen = {f'{r["recording"]}#{r["event"]}': r for r in csv.DictReader(stream)}
+    selected = frozen if all_pairs else json.loads((HERE/"results.json").read_text())["heldout"]["sometimes"]
     config = json.loads((ROOT/"zones.json").read_text(encoding="utf-8"))
     zone, rules = config["sites"]["rdb5"], config["rules"]
     gap = rules["max_frame_gap_s"]
@@ -74,7 +74,9 @@ def main(database, output):
                 winners[method] = max((obj for obj in (event["first"],event["second"]) if peaks[obj, method]),
                                       key=lambda obj:peaks[obj,method]["drop_mps"])
                 assert abs(peaks[winners[method],method]["drop_mps"] - float(frozen[key][method])) < 1e-9
-            for anchor, obj in winners.items():
+            anchors = ("xy_50ms",) if all_pairs else METHODS
+            for anchor in anchors:
+                obj = winners[anchor]
                 window = peaks[obj, anchor]
                 a, b = window["start_s"], window["end_s"]
                 for method in METHODS:
@@ -92,9 +94,9 @@ def main(database, output):
                                      method=method, same_window_mps=shared,
                                      same_vehicle_peak_mps=peak["drop_mps"] if peak else None,
                                      pair_peak_mps=peaks[winners[method],method]["drop_mps"]))
-                if key == "rdb5_379#6" and anchor == "xy_50ms":
+                if not all_pairs and key == "rdb5_379#6" and anchor == "xy_50ms":
                     plot_example(signals, obj, a, b, rows[-3:], output.with_suffix(".png"))
-    assert len(rows) == 9*len(selected)
+    assert len(rows) == (3 if all_pairs else 9)*len(selected)
     with output.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=rows[0])
         writer.writeheader()
@@ -105,5 +107,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("database", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--all-pairs", action="store_true",
+                        help="Score the 50 ms reference window for every archived pair in all three cohorts")
     args = parser.parse_args()
-    main(args.database, args.output)
+    main(args.database, args.output, args.all_pairs)
