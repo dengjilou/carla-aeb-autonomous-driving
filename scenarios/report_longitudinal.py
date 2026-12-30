@@ -1,14 +1,14 @@
 """Regenerate a readable report; optional trace plots require matplotlib."""
 import argparse
-import csv
 import json
 from pathlib import Path
 from longitudinal_metrics import evaluate
+from trace_intake import read_trace
 
 
 def replay(path, run):
     with path.open(newline="", encoding="utf-8") as file:
-        rows = list(csv.DictReader(file))
+        rows = read_trace(file, run["config"])
     typed = [dict(
         **{k: float(row[k]) for k in ("time_s", "aeb_brake", "cross_track_m", "gap_m", "ego_speed_mps",
                                      "lead_speed_mps", "lateral_clearance_m", "longitudinal_m")},
